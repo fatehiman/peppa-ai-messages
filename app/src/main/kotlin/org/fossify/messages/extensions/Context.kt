@@ -33,7 +33,6 @@ import org.fossify.commons.extensions.getLongValue
 import org.fossify.commons.extensions.getMyContactsCursor
 import org.fossify.commons.extensions.getStringValue
 import org.fossify.commons.extensions.hasPermission
-import org.fossify.commons.extensions.isNumberBlocked
 import org.fossify.commons.extensions.normalizeString
 import org.fossify.commons.extensions.notificationManager
 import org.fossify.commons.extensions.queryCursor
@@ -58,6 +57,7 @@ import org.fossify.messages.helpers.Config
 import org.fossify.messages.helpers.FILE_SIZE_NONE
 import org.fossify.messages.helpers.MAX_MESSAGE_LENGTH
 import org.fossify.messages.helpers.MESSAGES_LIMIT
+import org.fossify.messages.helpers.NumberRules
 import org.fossify.messages.helpers.MessagingCache
 import org.fossify.messages.helpers.NotificationHelper
 import org.fossify.messages.helpers.ShortcutHelper
@@ -148,7 +148,7 @@ fun Context.getMessages(
     var messages = ArrayList<Message>()
     queryCursor(uri, projection, selection, selectionArgs, sortOrder, showErrors = true) { cursor ->
         val senderNumber = cursor.getStringValue(Sms.ADDRESS) ?: return@queryCursor
-        val isNumberBlocked = blockStatus.getOrPut(senderNumber) { isNumberBlocked(senderNumber, blockedNumbers) }
+        val isNumberBlocked = blockStatus.getOrPut(senderNumber) { NumberRules.isInBlockList(senderNumber, blockedNumbers) }
         if (isNumberBlocked) {
             return@queryCursor
         }
@@ -418,10 +418,7 @@ fun Context.getConversations(
                 rawIds.split(" ").filter { it.areDigitsOnly() }.map { it.toInt() }.toMutableList()
             val phoneNumbers = getThreadPhoneNumbers(recipientIds)
             if (phoneNumbers.isEmpty() || phoneNumbers.any {
-                    isNumberBlocked(
-                        it,
-                        blockedNumbers
-                    )
+                    NumberRules.isInBlockList(it, blockedNumbers)
                 }) {
                 return@queryCursorUnsafe
             }
@@ -758,7 +755,7 @@ fun Context.getSuggestedContacts(
         val namePhoto = getNameAndPhotoFromPhoneNumber(senderNumber)
         var senderName = namePhoto.name
         var photoUri = namePhoto.photoUri ?: ""
-        if (isNumberBlocked(senderNumber, blockedNumbers)) {
+        if (NumberRules.isInBlockList(senderNumber, blockedNumbers)) {
             return@queryCursor
         } else if (namePhoto.name == senderNumber) {
             if (privateContacts.isNotEmpty()) {
@@ -869,6 +866,37 @@ fun Context.removeAllArchivedConversations(callback: (() -> Unit)? = null) {
         } catch (_: Exception) {
             toast(org.fossify.commons.R.string.unknown_error_occurred)
         }
+    }
+}
+
+/**
+ * sms-man: the app's own message cache (messagesDB) must never keep a message that is not in the system SMS
+ * database. Such a "ghost" shows in search and for a moment when the conversation opens, then it disappears.
+ * [providerMessages] = what the system database returned for this thread (see [getMessages]).
+ */
+fun Context.removeGhostCachedMessages(threadId: Long, providerMessages: List<Message>) {
+    try {
+        val providerIds = providerMessages.map { it.id }.toHashSet()
+        // getMessages() returns only the newest MESSAGES_LIMIT messages: do not touch older cached ones
+        val fromDate = if (providerMessages.size >= MESSAGES_LIMIT) {
+            providerMessages.minOf { it.date }
+        } else {
+            Int.MIN_VALUE
+        }
+        messagesDB.getThreadMessages(threadId)
+            .filter { !it.isScheduled && it.date >= fromDate && it.id !in providerIds }
+            .forEach { messagesDB.delete(it.id) }
+    } catch (_: Exception) {
+    }
+}
+
+/** sms-man: remove cached messages of threads that do not exist in the system database any more. */
+fun Context.removeGhostCachedThreads(existingThreadIds: Set<Long>) {
+    try {
+        messagesDB.getCachedThreadIds()
+            .filter { it !in existingThreadIds }
+            .forEach { messagesDB.deleteNonScheduledThreadMessages(it) }
+    } catch (_: Exception) {
     }
 }
 

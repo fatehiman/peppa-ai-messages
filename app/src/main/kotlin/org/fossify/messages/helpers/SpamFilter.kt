@@ -7,7 +7,6 @@ import android.provider.Telephony
 import org.fossify.commons.extensions.baseConfig
 import org.fossify.commons.extensions.getBlockedNumbers
 import org.fossify.commons.extensions.getMyContactsCursor
-import org.fossify.commons.extensions.isNumberBlocked
 import org.fossify.commons.helpers.ContactLookupResult
 import org.fossify.commons.helpers.SimpleContactsHelper
 import org.fossify.messages.extensions.config
@@ -161,7 +160,7 @@ object SpamFilter {
         }
         if (isAllowed) return Decision.Inbox
 
-        if (context.isNumberBlocked(address) || isBlockedByPrefix(context, address)) return Decision.Spam(REASON_BLOCKED_NUMBER, null)
+        if (NumberRules.isInBlockList(address, context.getBlockedNumbers()) || isBlockedByPrefix(context, address)) return Decision.Spam(REASON_BLOCKED_NUMBER, null)
         ReceiverUtils.findBlockedKeyword(context, body)?.let {
             return Decision.Spam(REASON_BLOCKED_KEYWORD_PREFIX + it, null)
         }

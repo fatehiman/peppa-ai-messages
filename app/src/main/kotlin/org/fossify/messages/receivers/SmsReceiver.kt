@@ -61,7 +61,14 @@ class SmsReceiver : BroadcastReceiver() {
                     return@ensureBackgroundThread
                 }
 
-                val threadId = appContext.getThreadId(address)
+                // sms-man: getOrCreateThreadId can fail for a moment (returns 0): try again
+                var threadId = appContext.getThreadId(address)
+                var tries = 1
+                while (threadId <= 0L && tries < 3) {
+                    Thread.sleep(300)
+                    threadId = appContext.getThreadId(address)
+                    tries++
+                }
 
                 handleMessageSync(
                     context = appContext,
@@ -130,20 +137,30 @@ class SmsReceiver : BroadcastReceiver() {
         val bitmap = context.getNotificationBitmap(avatarPath)
         if (photoUri.isEmpty()) TelegramAvatars.fetchInBackground(context, address, isContact)
 
-        val newMessageId = context.insertNewSMS(
-            address = address,
-            subject = subject,
-            body = body,
-            date = date,
-            read = read,
-            threadId = threadId,
-            type = type,
-            subscriptionId = subscriptionId,
-            dateSent = dateSent
-        )
+        // sms-man: if the system database refuses the insert, try again. The message must be in the system
+        // database first; the app's own cache only follows it (a cache-only "ghost" message disappears later).
+        var newMessageId = 0L
+        for (attempt in 1..3) {
+            newMessageId = context.insertNewSMS(
+                address = address,
+                subject = subject,
+                body = body,
+                date = date,
+                read = read,
+                threadId = threadId,
+                type = type,
+                subscriptionId = subscriptionId,
+                dateSent = dateSent
+            )
+            if (newMessageId > 0L) break
+            Thread.sleep(300)
+        }
+        val savedInSystemDb = newMessageId > 0L
 
-        context.getConversations(threadId).firstOrNull()?.let { conv ->
-            runCatching { context.insertOrUpdateConversation(conv) }
+        if (savedInSystemDb) {
+            context.getConversations(threadId).firstOrNull()?.let { conv ->
+                runCatching { context.insertOrUpdateConversation(conv) }
+            }
         }
 
         val senderName = context.getMyContactsCursor(favoritesOnly = false, withPhoneNumbersOnly = true).use {
@@ -177,9 +194,11 @@ class SmsReceiver : BroadcastReceiver() {
             subscriptionId = subscriptionId
         )
 
-        context.messagesDB.insertOrUpdate(message)
+        if (savedInSystemDb) {
+            context.messagesDB.insertOrUpdate(message)
+        }
 
-        if (context.shouldUnarchive()) {
+        if (savedInSystemDb && context.shouldUnarchive()) {
             context.updateConversationArchivedStatus(threadId, false)
         }
 

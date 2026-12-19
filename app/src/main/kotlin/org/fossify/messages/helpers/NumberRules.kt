@@ -1,6 +1,7 @@
 package org.fossify.messages.helpers
 
 import android.content.Context
+import org.fossify.commons.models.BlockedNumber
 import org.fossify.messages.R
 import org.fossify.messages.extensions.config
 
@@ -19,6 +20,19 @@ object NumberRules {
             v.startsWith("+98") -> "0" + v.substring(3)
             v.startsWith("0098") -> "0" + v.substring(4)
             else -> v
+        }
+    }
+
+    /**
+     * Is [number] in Android's block list? Strict compare. The library check (commons isNumberBlocked) only
+     * compares the LAST 9 DIGITS, so a sender like +9810004347 was "blocked" by +989810004347 and its
+     * messages and conversation were hidden. Here: same canon text, or (long phone numbers only) same last 10 digits.
+     */
+    fun isInBlockList(number: String, blocked: Collection<BlockedNumber>): Boolean {
+        val s = canon(number)
+        return blocked.any { b ->
+            val e = canon(b.number)
+            e.isNotEmpty() && (e == s || (isPhone(e) && isPhone(s) && e.takeLast(PHONE_DIGITS) == s.takeLast(PHONE_DIGITS)))
         }
     }
 

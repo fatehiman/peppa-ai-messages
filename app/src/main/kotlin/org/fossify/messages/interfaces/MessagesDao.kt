@@ -95,6 +95,13 @@ interface MessagesDao {
     @Query("DELETE FROM messages")
     fun deleteAll()
 
+    // sms-man: remove "ghost" cache rows (rows that are not in the system SMS database any more)
+    @Query("SELECT DISTINCT thread_id FROM messages WHERE is_scheduled = 0")
+    fun getCachedThreadIds(): List<Long>
+
+    @Query("DELETE FROM messages WHERE thread_id = :threadId AND is_scheduled = 0")
+    fun deleteNonScheduledThreadMessages(threadId: Long)
+
     // sms-man: cache cleanup after old messages were deleted from the system database (date in seconds)
     @Query("DELETE FROM messages WHERE date < :date AND is_scheduled = 0")
     fun deleteOlderThan(date: Int)

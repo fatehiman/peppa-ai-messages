@@ -58,6 +58,7 @@ import org.fossify.messages.extensions.checkAndDeleteOldRecycleBinMessages
 import org.fossify.messages.extensions.clearAllMessagesIfNeeded
 import org.fossify.messages.extensions.clearExpiredScheduledMessages
 import org.fossify.messages.extensions.config
+import org.fossify.messages.extensions.removeGhostCachedThreads
 import org.fossify.messages.extensions.conversationsDB
 import org.fossify.messages.extensions.getConversations
 import org.fossify.messages.extensions.getMessages
@@ -328,6 +329,10 @@ class MainActivity : SimpleActivity() {
         ensureBackgroundThread {
             val privateContacts = MyContactsContentProvider.getSimpleContacts(this, privateCursor)
             val conversations = getConversations(privateContacts = privateContacts)
+            if (conversations.isNotEmpty()) {
+                // sms-man: cached messages of threads that are gone from the system DB would still show in search
+                removeGhostCachedThreads(conversations.map { it.threadId }.toSet() + cachedConversations.filter { it.isScheduled }.map { it.threadId })
+            }
 
             conversations.forEach { clonedConversation ->
                 val threadIds = cachedConversations.map { it.threadId }

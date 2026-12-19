@@ -142,6 +142,7 @@ import org.fossify.messages.extensions.markThreadMessagesRead
 import org.fossify.messages.extensions.markThreadMessagesUnread
 import org.fossify.messages.extensions.messagesDB
 import org.fossify.messages.extensions.moveConversationToSpam
+import org.fossify.messages.extensions.removeGhostCachedMessages
 import org.fossify.messages.extensions.moveMessageToRecycleBin
 import org.fossify.messages.extensions.onScroll
 import org.fossify.messages.extensions.removeDiacriticsIfNeeded
@@ -542,6 +543,7 @@ open class ThreadActivity : SimpleActivity() {
             val cachedMessagesCode = messages.hashCode()
             if (!isRecycleBin) {
                 messages = getMessages(threadId)
+                removeGhostCachedMessages(threadId, messages) // sms-man: drop cached messages the system DB does not have
                 if (config.useRecycleBin) {
                     val recycledMessages = messagesDB.getThreadMessagesFromRecycleBin(threadId)
                     messages = messages.filterNotInByKey(recycledMessages) { it.getStableId() }
